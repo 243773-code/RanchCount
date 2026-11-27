@@ -181,13 +181,12 @@ jobs:
         run: |
           echo "Verificando disponibilidad del servicio en $RENDER_SERVICE_URL ..."
           for i in $(seq 1 15); do
-            LANDING_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$RENDER_SERVICE_URL/")
-            DOCS_BODY=$(curl -s --max-time 30 "$RENDER_SERVICE_URL/v3/api-docs" || true)
-            DOCS_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 30 "$RENDER_SERVICE_URL/v3/api-docs")
-            APK_STATUS=$(curl -sI -o /dev/null -w "%{http_code}" --max-time 30 "$RENDER_SERVICE_URL/apk/ranchcount.apk")
+            LANDING_STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 90 "$RENDER_SERVICE_URL/" || true)
+            DOCS_STATUS=$(curl -s -o /tmp/openapi.json -w "%{http_code}" --max-time 60 "$RENDER_SERVICE_URL/v3/api-docs" || true)
+            APK_STATUS=$(curl -sI -o /dev/null -w "%{http_code}" --max-time 60 "$RENDER_SERVICE_URL/apk/ranchcount.apk" || true)
 
-            echo "Intento $i/15 -> Landing: HTTP $LANDING_STATUS | OpenAPI: HTTP $DOCS_STATUS | APK: HTTP $APK_STATUS"
-            if [ "$LANDING_STATUS" = "200" ] && [ "$DOCS_STATUS" = "200" ] && [ "$APK_STATUS" = "200" ] && echo "$DOCS_BODY" | grep -q '"openapi"'; then
+            echo "Intento $i/15 -> Landing: HTTP ${LANDING_STATUS:-000} | OpenAPI: HTTP ${DOCS_STATUS:-000} | APK: HTTP ${APK_STATUS:-000}"
+            if [ "$LANDING_STATUS" = "200" ] && [ "$DOCS_STATUS" = "200" ] && [ "$APK_STATUS" = "200" ] && grep -q '"openapi"' /tmp/openapi.json; then
               echo "Verificacion exitosa: Landing page, API RESTful (OpenAPI) y APK activos en Render."
               exit 0
             fi
