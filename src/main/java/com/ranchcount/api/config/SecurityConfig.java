@@ -74,6 +74,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/transacciones/**").hasAnyRole("OWNER", "OPERATOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/lotes/**").hasAnyRole("OWNER", "OPERATOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/clima/**").hasAnyRole("OWNER", "OPERATOR")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/geo/**").hasAnyRole("OWNER", "OPERATOR")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/dashboard/**").hasAnyRole("OWNER", "OPERATOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/rancho").hasAnyRole("OWNER", "OPERATOR")
 
                         // Cualquier otra operacion (finanzas, lotes escritura, edicion/borrado, usuarios, alertas)

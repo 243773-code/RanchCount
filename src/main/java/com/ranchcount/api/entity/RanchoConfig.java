@@ -32,6 +32,18 @@ public class RanchoConfig {
     @Column(name = "ubicacion_texto", length = 160)
     private String ubicacionTexto;
 
+    @Column(name = "poligono_json", columnDefinition = "TEXT")
+    private String poligonoJson;
+
+    @Column(name = "centro_latitud", precision = 9, scale = 6)
+    private BigDecimal centroLatitud;
+
+    @Column(name = "centro_longitud", precision = 9, scale = 6)
+    private BigDecimal centroLongitud;
+
+    @Column(name = "hectareas_calculadas_poligono", precision = 10, scale = 2)
+    private BigDecimal hectareasCalculadasPoligono;
+
     @Column(name = "creado_at", nullable = false, updatable = false)
     private LocalDateTime creadoAt;
 
@@ -91,6 +103,38 @@ public class RanchoConfig {
 
     public void setUbicacionTexto(String ubicacionTexto) {
         this.ubicacionTexto = ubicacionTexto;
+    }
+
+    public String getPoligonoJson() {
+        return poligonoJson;
+    }
+
+    public void setPoligonoJson(String poligonoJson) {
+        this.poligonoJson = poligonoJson;
+    }
+
+    public BigDecimal getCentroLatitud() {
+        return centroLatitud;
+    }
+
+    public void setCentroLatitud(BigDecimal centroLatitud) {
+        this.centroLatitud = centroLatitud;
+    }
+
+    public BigDecimal getCentroLongitud() {
+        return centroLongitud;
+    }
+
+    public void setCentroLongitud(BigDecimal centroLongitud) {
+        this.centroLongitud = centroLongitud;
+    }
+
+    public BigDecimal getHectareasCalculadasPoligono() {
+        return hectareasCalculadasPoligono;
+    }
+
+    public void setHectareasCalculadasPoligono(BigDecimal hectareasCalculadasPoligono) {
+        this.hectareasCalculadasPoligono = hectareasCalculadasPoligono;
     }
 
     public LocalDateTime getCreadoAt() {

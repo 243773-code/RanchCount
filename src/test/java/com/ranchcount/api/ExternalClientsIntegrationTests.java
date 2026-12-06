@@ -1,17 +1,28 @@
 package com.ranchcount.api;
 
+import com.ranchcount.api.client.NominatimClient;
 import com.ranchcount.api.client.OpenMeteoClient;
 import com.ranchcount.api.client.TelegramAlertClient;
 import com.ranchcount.api.dto.response.AlertaPartoResultadoResponse;
 import com.ranchcount.api.dto.response.ClimaResponse;
+import com.ranchcount.api.dto.response.DiagnosticoAgroResponse;
+import com.ranchcount.api.dto.response.GeoUbicacionResponse;
 import com.ranchcount.api.entity.Bovino;
 import com.ranchcount.api.entity.EstadoBovino;
+import com.ranchcount.api.entity.EstadoCultivo;
+import com.ranchcount.api.entity.LoteSiembra;
 import com.ranchcount.api.entity.SexoBovino;
 import com.ranchcount.api.repository.BovinoRepository;
+import com.ranchcount.api.repository.LoteSiembraRepository;
+import com.ranchcount.api.repository.RanchoConfigRepository;
 import com.ranchcount.api.service.AlertaPartoService;
 import com.ranchcount.api.service.ClimaService;
+import com.ranchcount.api.service.GeoService;
 import com.ranchcount.api.service.impl.AlertaPartoServiceImpl;
 import com.ranchcount.api.service.impl.ClimaServiceImpl;
+import com.ranchcount.api.service.impl.GeoServiceImpl;
+import com.ranchcount.api.service.impl.LoteSiembraServiceImpl;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
@@ -40,6 +51,15 @@ class ExternalClientsIntegrationTests {
 
   @Autowired
   private BovinoRepository bovinoRepository;
+
+  @Autowired
+  private LoteSiembraRepository loteSiembraRepository;
+
+  @Autowired
+  private RanchoConfigRepository ranchoConfigRepository;
+
+  @Autowired
+  private ObjectMapper objectMapper;
 
   @BeforeEach
   void setUp() throws IOException {
@@ -155,5 +175,124 @@ class ExternalClientsIntegrationTests {
     AlertaPartoResultadoResponse segundaEjecucion = alertaService.procesarAlertasPartosProximos(false);
     assertThat(segundaEjecucion.aretesNotificados()).doesNotContain("MX-ALERTA-007");
     assertThat(segundaEjecucion.alertasOmitidasYaNotificadasHoy()).isGreaterThanOrEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("6. Nominatim Client: geocodificacion inversa y busqueda con User-Agent requerido")
+  void consumoNominatimReverseYBusqueda() throws InterruptedException {
+    String reverseJson = """
+        {
+          "lat": "20.659700",
+          "lon": "-103.349600",
+          "display_name": "Guadalajara, Jalisco, Mexico",
+          "type": "administrative",
+          "address": {
+            "city": "Guadalajara",
+            "state": "Jalisco",
+            "country": "México"
+          }
+        }
+        """;
+    String searchJson = """
+        [
+          {
+            "lat": "18.653100",
+            "lon": "-91.816900",
+            "display_name": "Ciudad del Carmen, Campeche, Mexico",
+            "type": "city",
+            "address": {
+              "city": "Ciudad del Carmen",
+              "state": "Campeche",
+              "country": "México"
+            }
+          }
+        ]
+        """;
+
+    mockWebServer.enqueue(new MockResponse()
+        .setResponseCode(200)
+        .setHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+        .setBody(reverseJson));
+    mockWebServer.enqueue(new MockResponse()
+        .setResponseCode(200)
+        .setHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+        .setBody(searchJson));
+
+    String baseUrl = mockWebServer.url("/").toString();
+    if (baseUrl.endsWith("/")) baseUrl = baseUrl.substring(0, baseUrl.length() - 1);
+
+    WebClient webClient = WebClient.builder()
+        .baseUrl(baseUrl)
+        .defaultHeader(HttpHeaders.USER_AGENT, "RanchCount-Test/1.0")
+        .build();
+    GeoService geoService = new GeoServiceImpl(new NominatimClient(webClient));
+
+    GeoUbicacionResponse rev = geoService.reverse(20.6597, -103.3496);
+    assertThat(rev.municipioOCiudad()).isEqualTo("Guadalajara");
+    assertThat(rev.estado()).isEqualTo("Jalisco");
+    assertThat(rev.ubicacionCorta()).isEqualTo("Guadalajara, Jalisco");
+
+    var req1 = mockWebServer.takeRequest();
+    assertThat(req1.getHeader(HttpHeaders.USER_AGENT)).isEqualTo("RanchCount-Test/1.0");
+    assertThat(req1.getPath()).contains("/reverse");
+
+    var results = geoService.buscar("Ciudad del Carmen", 5);
+    assertThat(results).hasSize(1);
+    assertThat(results.get(0).ubicacionCorta()).isEqualTo("Ciudad del Carmen, Campeche");
+  }
+
+  @Test
+  @DisplayName("7. Open-Meteo Agro: diagnostico de humedad de suelo y semaforo de riego para parcela")
+  void consumoOpenMeteoAgroDiagnosticoLote() {
+    LoteSiembra lote = new LoteSiembra();
+    lote.setCodigoLote("LOTE-AGRO-01");
+    lote.setNombre("Parcela Norte");
+    lote.setTipoCultivo("Maiz Forrajero");
+    lote.setHectareas(new BigDecimal("10.00"));
+    lote.setLatitud(new BigDecimal("20.660000"));
+    lote.setLongitud(new BigDecimal("-103.350000"));
+    lote.setInversionTotal(new BigDecimal("25000.00"));
+    lote.setFechaSiembra(LocalDate.now().minusDays(20));
+    lote.setFechaEstimadaCosecha(LocalDate.now().plusDays(90));
+    lote.setEstado(EstadoCultivo.EN_CRECIMIENTO);
+    lote = loteSiembraRepository.save(lote);
+
+    String agroJson = """
+        {
+          "latitude": 20.66,
+          "longitude": -103.35,
+          "timezone": "America/Mexico_City",
+          "hourly": {
+            "time": ["2026-12-06T00:00", "2026-12-06T01:00"],
+            "soil_moisture_0_to_7cm": [0.12, 0.13],
+            "soil_temperature_0cm": [22.5, 21.8],
+            "precipitation_probability": [10, 15]
+          },
+          "daily": {
+            "time": ["2026-12-06", "2026-12-07", "2026-12-08"],
+            "et0_fao_evapotranspiration": [4.35, 4.10, 4.00],
+            "temperature_2m_max": [29.0, 28.5, 27.9],
+            "temperature_2m_min": [13.5, 14.0, 13.8],
+            "precipitation_sum": [0.0, 1.2, 0.5],
+            "uv_index_max": [8.4, 8.1, 7.9]
+          }
+        }
+        """;
+
+    mockWebServer.enqueue(new MockResponse()
+        .setResponseCode(200)
+        .setHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+        .setBody(agroJson));
+
+    String baseUrl = mockWebServer.url("/v1/forecast").toString();
+    OpenMeteoClient agroClient = new OpenMeteoClient(WebClient.builder().baseUrl(baseUrl).build());
+    LoteSiembraServiceImpl loteService = new LoteSiembraServiceImpl(
+        loteSiembraRepository, ranchoConfigRepository, objectMapper, agroClient);
+
+    DiagnosticoAgroResponse diag = loteService.obtenerDiagnosticoAgro(lote.getId());
+    assertThat(diag.estadoSemaforo()).isEqualTo("RIEGO_RECOMENDADO");
+    assertThat(diag.humedadSueloPorcentaje()).isEqualTo(12.0);
+    assertThat(diag.evapotranspiracionMmDia()).isEqualTo(4.35);
+    assertThat(diag.lluviaEsperada3DiasMm()).isEqualTo(1.7);
   }
 }

@@ -26,6 +26,9 @@ app:
       api-url: http://localhost:9999/v1/forecast
       default-latitude: 20.6597
       default-longitude: -103.3496
+    nominatim:
+      api-url: http://localhost:9999
+      user-agent: "RanchCount-Test/1.0"
 
   scheduler:
     parto-alert-cron: "0 0 7 * * *"

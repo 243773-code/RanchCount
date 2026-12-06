@@ -1,6 +1,7 @@
 package com.ranchcount.api.controller;
 
 import com.ranchcount.api.dto.request.LoteSiembraRequest;
+import com.ranchcount.api.dto.response.DiagnosticoAgroResponse;
 import com.ranchcount.api.dto.response.LoteSiembraResponse;
 import com.ranchcount.api.entity.EstadoCultivo;
 import com.ranchcount.api.service.LoteSiembraService;
@@ -46,6 +47,13 @@ public class LoteSiembraController {
     @Operation(summary = "Consultar detalle de un lote de siembra por ID")
     public ResponseEntity<LoteSiembraResponse> obtenerPorId(@PathVariable Long id) {
         return ResponseEntity.ok(loteSiembraService.obtenerPorId(id));
+    }
+
+    @GetMapping("/{id}/diagnostico-agro")
+    @PreAuthorize("hasAnyRole('OWNER', 'OPERATOR')")
+    @Operation(summary = "Diagnostico agronomico satelital de humedad de suelo y riego (Open-Meteo Agro)")
+    public ResponseEntity<DiagnosticoAgroResponse> obtenerDiagnosticoAgro(@PathVariable Long id) {
+        return ResponseEntity.ok(loteSiembraService.obtenerDiagnosticoAgro(id));
     }
 
     @PostMapping

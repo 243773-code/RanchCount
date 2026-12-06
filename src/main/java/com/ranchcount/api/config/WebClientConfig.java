@@ -33,6 +33,17 @@ public class WebClientConfig {
                 .build();
     }
 
+    @Bean(name = "nominatimWebClient")
+    public WebClient nominatimWebClient(
+            @Value("${app.integrations.nominatim.api-url:https://nominatim.openstreetmap.org}") String nominatimBaseUrl,
+            @Value("${app.integrations.nominatim.user-agent:RanchCount-API/1.0}") String userAgent) {
+        return buildBaseWebClientBuilder()
+                .baseUrl(nominatimBaseUrl)
+                .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+                .defaultHeader(HttpHeaders.USER_AGENT, userAgent)
+                .build();
+    }
+
     private WebClient.Builder buildBaseWebClientBuilder() {
         HttpClient httpClient = HttpClient.create()
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 8000)

@@ -1,14 +1,17 @@
 package com.ranchcount.api.dto.request;
 
+import com.ranchcount.api.dto.common.CoordenadaDto;
 import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
+import java.util.List;
 
-@Schema(description = "Datos de personalizacion y configuracion general del rancho (Exclusivo ROLE_OWNER)")
+@Schema(description = "Datos de personalizacion, ubicacion y poligono del rancho (Exclusivo ROLE_OWNER)")
 public record RanchoConfigRequest(
         @Schema(description = "Nombre del rancho mostrado en toda la aplicacion", example = "Los Canelos")
         @NotBlank(message = "El nombre del rancho es obligatorio")
@@ -26,6 +29,18 @@ public record RanchoConfigRequest(
 
         @Schema(description = "Ubicacion descriptiva del rancho (municipio o estado)", example = "Ciudad del Carmen, Campeche")
         @Size(max = 160, message = "La ubicacion no puede exceder 160 caracteres")
-        String ubicacionTexto
+        String ubicacionTexto,
+
+        @Schema(description = "Vertices WGS84 del perimetro del rancho (null preserva el existente; lista vacia lo borra; >=3 vertices para definir poligono)")
+        @Valid
+        @Size(max = 200, message = "El poligono admite maximo 200 vertices")
+        List<CoordenadaDto> poligono
 ) {
+    public RanchoConfigRequest(
+            String nombreRancho,
+            String proposito,
+            BigDecimal hectareasTotales,
+            String ubicacionTexto) {
+        this(nombreRancho, proposito, hectareasTotales, ubicacionTexto, null);
+    }
 }

@@ -151,6 +151,23 @@ CREATE OR REPLACE TRIGGER trg_lotes_siembra_updated_at
     BEFORE UPDATE ON lotes_siembra
     FOR EACH ROW EXECUTE FUNCTION fn_set_updated_at();
 
+-- ---------------------------------------------------------------------------
+-- 6. TABLA: rancho_config (perfil, ubicacion y poligono geodesico del rancho)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS rancho_config (
+    id                              BIGSERIAL       PRIMARY KEY,
+    nombre_rancho                   VARCHAR(100)    NOT NULL,
+    proposito                       VARCHAR(120)    NOT NULL,
+    hectareas_totales               NUMERIC(10, 2),
+    ubicacion_texto                 VARCHAR(160),
+    poligono_json                   TEXT,
+    centro_latitud                  NUMERIC(9, 6),
+    centro_longitud                 NUMERIC(9, 6),
+    hectareas_calculadas_poligono   NUMERIC(10, 2),
+    creado_at                       TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    actualizado_at                  TIMESTAMP       NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 -- =============================================================================
 -- FIN DEL SCRIPT DDL
 -- =============================================================================

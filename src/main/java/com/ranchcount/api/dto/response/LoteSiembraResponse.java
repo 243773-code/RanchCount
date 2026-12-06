@@ -19,6 +19,8 @@ public record LoteSiembraResponse(
         BigDecimal hectareas,
         BigDecimal latitud,
         BigDecimal longitud,
+        Boolean dentroDelRancho,
+        Double distanciaAlCentroKm,
         BigDecimal inversionTotal,
         BigDecimal inversionPorHectarea,
         LocalDate fechaSiembra,
@@ -30,6 +32,10 @@ public record LoteSiembraResponse(
         LocalDateTime actualizadoAt
 ) {
     public static LoteSiembraResponse fromEntity(LoteSiembra l) {
+        return fromEntity(l, null, null);
+    }
+
+    public static LoteSiembraResponse fromEntity(LoteSiembra l, Boolean dentroDelRancho, Double distanciaAlCentroKm) {
         BigDecimal invPorHa = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         if (l.getHectareas() != null && l.getHectareas().compareTo(BigDecimal.ZERO) > 0 && l.getInversionTotal() != null) {
             invPorHa = l.getInversionTotal().divide(l.getHectareas(), 2, RoundingMode.HALF_UP);
@@ -50,6 +56,8 @@ public record LoteSiembraResponse(
                 l.getHectareas(),
                 l.getLatitud(),
                 l.getLongitud(),
+                dentroDelRancho,
+                distanciaAlCentroKm,
                 l.getInversionTotal(),
                 invPorHa,
                 l.getFechaSiembra(),

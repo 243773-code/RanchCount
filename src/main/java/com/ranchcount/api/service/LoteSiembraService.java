@@ -1,6 +1,7 @@
 package com.ranchcount.api.service;
 
 import com.ranchcount.api.dto.request.LoteSiembraRequest;
+import com.ranchcount.api.dto.response.DiagnosticoAgroResponse;
 import com.ranchcount.api.dto.response.LoteSiembraResponse;
 import com.ranchcount.api.entity.EstadoCultivo;
 
@@ -11,6 +12,8 @@ public interface LoteSiembraService {
     List<LoteSiembraResponse> listar(EstadoCultivo estado);
 
     LoteSiembraResponse obtenerPorId(Long id);
+
+    DiagnosticoAgroResponse obtenerDiagnosticoAgro(Long id);
 
     LoteSiembraResponse crear(LoteSiembraRequest request);
 

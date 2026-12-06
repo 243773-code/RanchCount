@@ -53,6 +53,9 @@ app:
       api-url: ${OPENMETEO_API_URL:https://api.open-meteo.com/v1/forecast}
       default-latitude: ${RANCH_DEFAULT_LAT:20.6597}
       default-longitude: ${RANCH_DEFAULT_LON:-103.3496}
+    nominatim:
+      api-url: ${NOMINATIM_API_URL:https://nominatim.openstreetmap.org}
+      user-agent: ${NOMINATIM_USER_AGENT:RanchCount-API/1.0 (ranchcount-proyecto-academico)}
 
   scheduler:
     parto-alert-cron: ${PARTO_ALERT_CRON:0 0 7 * * *}
