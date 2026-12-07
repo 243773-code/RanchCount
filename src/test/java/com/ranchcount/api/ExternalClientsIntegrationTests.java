@@ -1,5 +1,6 @@
 package com.ranchcount.api;
 
+import com.ranchcount.api.client.MetNoClient;
 import com.ranchcount.api.client.NominatimClient;
 import com.ranchcount.api.client.OpenMeteoClient;
 import com.ranchcount.api.client.TelegramAlertClient;
@@ -294,5 +295,62 @@ class ExternalClientsIntegrationTests {
     assertThat(diag.humedadSueloPorcentaje()).isEqualTo(12.0);
     assertThat(diag.evapotranspiracionMmDia()).isEqualTo(4.35);
     assertThat(diag.lluviaEsperada3DiasMm()).isEqualTo(1.7);
+  }
+
+  @Test
+  @DisplayName("8. Cache TTL y respaldo MET Norway cuando Open-Meteo retorna HTTP 429")
+  void cacheYRespaldoMetNoAnteRateLimit429() {
+    String metNoJson = """
+        {
+          "geometry": { "coordinates": [-91.81, 18.65, 5.0] },
+          "properties": {
+            "timeseries": [
+              {
+                "time": "2026-12-06T18:00:00Z",
+                "data": {
+                  "instant": {
+                    "details": {
+                      "air_temperature": 29.5,
+                      "relative_humidity": 72.0,
+                      "wind_speed": 3.5,
+                      "ultraviolet_index_clear_sky": 6.2
+                    }
+                  },
+                  "next_1_hours": {
+                    "summary": { "symbol_code": "clearsky_day" },
+                    "details": { "precipitation_amount": 0.0 }
+                  },
+                  "next_6_hours": {
+                    "summary": { "symbol_code": "fair_day" },
+                    "details": { "precipitation_amount": 0.2 }
+                  }
+                }
+              }
+            ]
+          }
+        }
+        """;
+
+    // Primer llamado: Open-Meteo devuelve 429 -> debe activar respaldo MetNoClient
+    mockWebServer.enqueue(new MockResponse().setResponseCode(429).setBody("rate limit"));
+    mockWebServer.enqueue(new MockResponse()
+        .setResponseCode(200)
+        .setHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+        .setBody(metNoJson));
+
+    String openMeteoUrl = mockWebServer.url("/v1/forecast").toString();
+    String metNoUrl = mockWebServer.url("/compact").toString();
+
+    OpenMeteoClient openMeteo = new OpenMeteoClient(WebClient.builder().baseUrl(openMeteoUrl).build());
+    MetNoClient metNo = new MetNoClient(WebClient.builder().baseUrl(metNoUrl).build());
+    ClimaServiceImpl climaService = new ClimaServiceImpl(openMeteo, metNo, 18.6531, -91.8169);
+
+    ClimaResponse fallback = climaService.consultarClimaRancho(null, null);
+    assertThat(fallback.temperaturaActualC()).isEqualTo(29.5);
+    assertThat(fallback.recomendacionOperativa()).contains("MET Norway");
+
+    // Segundo llamado sin encolar mas respuestas -> debe responder desde cache en memoria
+    ClimaResponse cached = climaService.consultarClimaRancho(null, null);
+    assertThat(cached.temperaturaActualC()).isEqualTo(29.5);
   }
 }

@@ -56,6 +56,9 @@ app:
     nominatim:
       api-url: ${NOMINATIM_API_URL:https://nominatim.openstreetmap.org}
       user-agent: ${NOMINATIM_USER_AGENT:RanchCount-API/1.0 (ranchcount-proyecto-academico)}
+    met-no:
+      api-url: ${MET_NO_API_URL:https://api.met.no/weatherapi/locationforecast/2.0/compact}
+      user-agent: ${MET_NO_USER_AGENT:RanchCount-API/1.0 (contacto@ranchcount.local)}
 
   scheduler:
     parto-alert-cron: ${PARTO_ALERT_CRON:0 0 7 * * *}

@@ -29,6 +29,9 @@ app:
     nominatim:
       api-url: http://localhost:9999
       user-agent: "RanchCount-Test/1.0"
+    met-no:
+      api-url: http://localhost:9999/compact
+      user-agent: "RanchCount-Test/1.0"
 
   scheduler:
     parto-alert-cron: "0 0 7 * * *"

@@ -2,6 +2,7 @@ package com.ranchcount.api.service.impl;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.ranchcount.api.client.MetNoClient;
 import com.ranchcount.api.client.OpenMeteoAgroRawResponse;
 import com.ranchcount.api.client.OpenMeteoClient;
 import com.ranchcount.api.dto.common.CoordenadaDto;
@@ -20,34 +21,54 @@ import com.ranchcount.api.service.LoteSiembraService;
 import com.ranchcount.api.util.GeoUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class LoteSiembraServiceImpl implements LoteSiembraService {
 
     private static final Logger log = LoggerFactory.getLogger(LoteSiembraServiceImpl.class);
+    private static final Duration AGRO_CACHE_TTL = Duration.ofMinutes(30);
+    private static final Duration AGRO_FALLBACK_TTL = Duration.ofMinutes(15);
 
     private final LoteSiembraRepository loteSiembraRepository;
     private final RanchoConfigRepository ranchoConfigRepository;
     private final ObjectMapper objectMapper;
     private final OpenMeteoClient openMeteoClient;
+    private final MetNoClient metNoClient;
+    private final ConcurrentHashMap<String, CachedAgro> agroCache = new ConcurrentHashMap<>();
 
     public LoteSiembraServiceImpl(
             LoteSiembraRepository loteSiembraRepository,
             RanchoConfigRepository ranchoConfigRepository,
             ObjectMapper objectMapper,
             OpenMeteoClient openMeteoClient) {
+        this(loteSiembraRepository, ranchoConfigRepository, objectMapper, openMeteoClient, null);
+    }
+
+    @Autowired
+    public LoteSiembraServiceImpl(
+            LoteSiembraRepository loteSiembraRepository,
+            RanchoConfigRepository ranchoConfigRepository,
+            ObjectMapper objectMapper,
+            OpenMeteoClient openMeteoClient,
+            @Autowired(required = false) MetNoClient metNoClient) {
         this.loteSiembraRepository = loteSiembraRepository;
         this.ranchoConfigRepository = ranchoConfigRepository;
         this.objectMapper = objectMapper;
         this.openMeteoClient = openMeteoClient;
+        this.metNoClient = metNoClient;
     }
 
     @Override
@@ -83,30 +104,90 @@ public class LoteSiembraServiceImpl implements LoteSiembraService {
             );
         }
 
-        OpenMeteoAgroRawResponse raw = openMeteoClient.obtenerDiagnosticoAgro(
-                lote.getLatitud().doubleValue(),
-                lote.getLongitud().doubleValue()
-        );
+        double lat = lote.getLatitud().doubleValue();
+        double lon = lote.getLongitud().doubleValue();
+        String cacheKey = String.format(Locale.US, "%d:%.3f,%.3f", lote.getId(), lat, lon);
+        Instant now = Instant.now();
+        CachedAgro cached = agroCache.get(cacheKey);
+        if (cached != null && cached.expiresAt().isAfter(now)) {
+            return cached.response();
+        }
 
-        int hourIdx = resolverIndiceHoraActual(raw.hourly() != null ? raw.hourly().time() : null);
+        try {
+            OpenMeteoAgroRawResponse raw = openMeteoClient.obtenerDiagnosticoAgro(lat, lon);
 
-        Double humedadSueloVol = extraerDouble(raw.hourly() != null ? raw.hourly().soilMoisture0To7cm() : null, hourIdx);
-        Double humedadSueloPct = humedadSueloVol != null
-                ? BigDecimal.valueOf(humedadSueloVol * 100.0).setScale(1, RoundingMode.HALF_UP).doubleValue()
+            int hourIdx = resolverIndiceHoraActual(raw.hourly() != null ? raw.hourly().time() : null);
+
+            Double humedadSueloVol = extraerDouble(raw.hourly() != null ? raw.hourly().soilMoisture0To7cm() : null, hourIdx);
+            Double humedadSueloPct = humedadSueloVol != null
+                    ? BigDecimal.valueOf(humedadSueloVol * 100.0).setScale(1, RoundingMode.HALF_UP).doubleValue()
+                    : null;
+            Double tempSuelo = redondear1(extraerDouble(raw.hourly() != null ? raw.hourly().soilTemperature0cm() : null, hourIdx));
+            Integer probLluviaMax24h = calcularProbabilidadLluvia24h(
+                    raw.hourly() != null ? raw.hourly().precipitationProbability() : null,
+                    hourIdx
+            );
+
+            Double et0Hoy = redondear2(extraerDouble(raw.daily() != null ? raw.daily().et0FaoEvapotranspiration() : null, 0));
+            Double tempMaxHoy = redondear1(extraerDouble(raw.daily() != null ? raw.daily().temperatureMax() : null, 0));
+            Double tempMinHoy = redondear1(extraerDouble(raw.daily() != null ? raw.daily().temperatureMin() : null, 0));
+            Double uvMaxHoy = redondear1(extraerDouble(raw.daily() != null ? raw.daily().uvIndexMax() : null, 0));
+            Double lluvia3Dias = sumarValores(raw.daily() != null ? raw.daily().precipitationSum() : null);
+
+            EvaluacionSemaforo eval = evaluarSemaforo(humedadSueloPct, probLluviaMax24h, lluvia3Dias, tempMinHoy, et0Hoy);
+
+            DiagnosticoAgroResponse response = new DiagnosticoAgroResponse(
+                    lote.getId(),
+                    lote.getCodigoLote(),
+                    lote.getNombre(),
+                    lote.getTipoCultivo(),
+                    lote.getLatitud(),
+                    lote.getLongitud(),
+                    humedadSueloPct,
+                    tempSuelo,
+                    et0Hoy,
+                    probLluviaMax24h,
+                    lluvia3Dias,
+                    tempMinHoy,
+                    tempMaxHoy,
+                    uvMaxHoy,
+                    eval.estado(),
+                    eval.recomendacion()
+            );
+            agroCache.put(cacheKey, new CachedAgro(response, now.plus(AGRO_CACHE_TTL)));
+            return response;
+        } catch (RuntimeException primaryEx) {
+            if (cached != null) {
+                log.warn("Open-Meteo Agro indisponible ({}); devolviendo diagnostico cacheado para lote {}", primaryEx.getMessage(), lote.getId());
+                return cached.response();
+            }
+            if (metNoClient != null) {
+                log.warn("Open-Meteo Agro indisponible ({}); construyendo diagnostico de respaldo con MET Norway para lote {}", primaryEx.getMessage(), lote.getId());
+                DiagnosticoAgroResponse fallback = construirDiagnosticoRespaldo(lote, lat, lon);
+                agroCache.put(cacheKey, new CachedAgro(fallback, now.plus(AGRO_FALLBACK_TTL)));
+                return fallback;
+            }
+            throw primaryEx;
+        }
+    }
+
+    private DiagnosticoAgroResponse construirDiagnosticoRespaldo(LoteSiembra lote, double lat, double lon) {
+        MetNoClient.MetNoForecast met = metNoClient.obtenerPronostico(lat, lon);
+        Double lluvia3Dias = met.dias().stream()
+                .limit(3)
+                .map(MetNoClient.MetNoDay::lluviaMm)
+                .filter(v -> v != null)
+                .reduce(0.0, Double::sum);
+        lluvia3Dias = redondear2(lluvia3Dias);
+        Double tempMinHoy = met.dias().isEmpty() ? met.temperaturaC() : met.dias().get(0).tempMin();
+        Double tempMaxHoy = met.dias().isEmpty() ? met.temperaturaC() : met.dias().get(0).tempMax();
+        Integer probLluvia = (lluvia3Dias != null && lluvia3Dias >= 5.0) ? 70 : 15;
+
+        // Estimacion conservadora de humedad superficial basada en humedad relativa y lluvia proyectada
+        Double humedadEstimada = met.humedadRelativa() != null
+                ? redondear1(Math.max(10.0, Math.min(45.0, met.humedadRelativa() * 0.32)))
                 : null;
-        Double tempSuelo = redondear1(extraerDouble(raw.hourly() != null ? raw.hourly().soilTemperature0cm() : null, hourIdx));
-        Integer probLluviaMax24h = calcularProbabilidadLluvia24h(
-                raw.hourly() != null ? raw.hourly().precipitationProbability() : null,
-                hourIdx
-        );
-
-        Double et0Hoy = redondear2(extraerDouble(raw.daily() != null ? raw.daily().et0FaoEvapotranspiration() : null, 0));
-        Double tempMaxHoy = redondear1(extraerDouble(raw.daily() != null ? raw.daily().temperatureMax() : null, 0));
-        Double tempMinHoy = redondear1(extraerDouble(raw.daily() != null ? raw.daily().temperatureMin() : null, 0));
-        Double uvMaxHoy = redondear1(extraerDouble(raw.daily() != null ? raw.daily().uvIndexMax() : null, 0));
-        Double lluvia3Dias = sumarValores(raw.daily() != null ? raw.daily().precipitationSum() : null);
-
-        EvaluacionSemaforo eval = evaluarSemaforo(humedadSueloPct, probLluviaMax24h, lluvia3Dias, tempMinHoy, et0Hoy);
+        EvaluacionSemaforo eval = evaluarSemaforo(humedadEstimada, probLluvia, lluvia3Dias, tempMinHoy, null);
 
         return new DiagnosticoAgroResponse(
                 lote.getId(),
@@ -115,17 +196,20 @@ public class LoteSiembraServiceImpl implements LoteSiembraService {
                 lote.getTipoCultivo(),
                 lote.getLatitud(),
                 lote.getLongitud(),
-                humedadSueloPct,
-                tempSuelo,
-                et0Hoy,
-                probLluviaMax24h,
+                humedadEstimada,
+                met.temperaturaC(),
+                null,
+                probLluvia,
                 lluvia3Dias,
                 tempMinHoy,
                 tempMaxHoy,
-                uvMaxHoy,
+                met.indiceUv(),
                 eval.estado(),
-                eval.recomendacion()
+                eval.recomendacion() + " (Estimado con MET Norway por saturacion temporal de Open-Meteo)"
         );
+    }
+
+    private record CachedAgro(DiagnosticoAgroResponse response, Instant expiresAt) {
     }
 
     @Override

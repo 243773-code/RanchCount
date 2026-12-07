@@ -44,6 +44,17 @@ public class WebClientConfig {
                 .build();
     }
 
+    @Bean(name = "metNoWebClient")
+    public WebClient metNoWebClient(
+            @Value("${app.integrations.met-no.api-url:https://api.met.no/weatherapi/locationforecast/2.0/compact}") String metNoBaseUrl,
+            @Value("${app.integrations.met-no.user-agent:RanchCount-API/1.0 (contacto@ranchcount.local)}") String userAgent) {
+        return buildBaseWebClientBuilder()
+                .baseUrl(metNoBaseUrl)
+                .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+                .defaultHeader(HttpHeaders.USER_AGENT, userAgent)
+                .build();
+    }
+
     private WebClient.Builder buildBaseWebClientBuilder() {
         HttpClient httpClient = HttpClient.create()
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 8000)
